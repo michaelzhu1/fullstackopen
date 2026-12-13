@@ -1,9 +1,10 @@
+require("dotenv").config();
 const express = require("express");
 const morgan = require("morgan");
 const app = express();
-
-app.use(express.json());
+const Contact = require("./models/contact");
 app.use(express.static("dist"));
+app.use(express.json());
 
 const logger = morgan(function (tokens, req, res) {
   return [
@@ -20,84 +21,104 @@ const logger = morgan(function (tokens, req, res) {
 
 app.use(logger);
 
-// const requestLogger = (request, response, next) => {
-//   console.log("Method", request.method);
-//   console.log("Path: ", request.path);
-//   console.log("Body: ", request.body);
-//   console.log("---");
-//   next();
-// };
-// app.use(requestLogger);
-
-// const unknownEndpoint = (request, response) => {
-//   response.status(404).send({ error: "unknown endpoint" });
-// };
-
-// app.use(unknownEndpoint);
-
-let persons = [
-  {
-    id: "1",
-    name: "Arto Hellas",
-    number: "040-123456",
-  },
-  {
-    id: "2",
-    name: "Ada Lovelace",
-    number: "39-44-5323523",
-  },
-  {
-    id: "3",
-    name: "Dan Abramov",
-    number: "12-43-234345",
-  },
-  {
-    id: "4",
-    name: "Mary Poppendieck",
-    number: "39-23-6423122",
-  },
-];
-
-app.get("/api/persons", (request, response) => {
-  response.json(persons);
+app.get("/api/persons", (request, response, next) => {
+  Contact.find({})
+    .then((contacts) => {
+      response.json(contacts);
+    })
+    .catch((error) => next(error));
 });
 
-app.get("/info", (request, response) => {
-  const now = new Date();
-  const content = `<p>Phonebook has info for ${persons.length} people </p>
-        <p>${now} </p>
-      `;
-  response.send(content);
+app.get("/info", (request, response, next) => {
+  Contact.countDocuments({})
+    .then((count) => {
+      response.send(`<p>Phonebook has info for ${count} people </p>
+        <p>${new Date()} </p>
+      `);
+    })
+    .catch((error) => next(error));
 });
 
-app.get("/api/persons/:id", (request, response) => {
+app.get("/api/persons/:id", (request, response, next) => {
   const id = request.params.id;
-  const person = persons.find((person) => person.id === id);
-  if (!person) {
-    response.status(404).json({ error: "person not found" });
-  } else {
-    response.json(person);
-  }
+  Contact.findById(id)
+    .then((person) => {
+      if (person) {
+        response.json(person);
+      } else {
+        response.status(404).end();
+      }
+    })
+    .catch((error) => next(error));
 });
 
-app.post("/api/persons", (request, response) => {
+app.post("/api/persons", (request, response, next) => {
   const { name, number } = request.body;
-  const id = Math.floor(Math.random() * 100000);
-  const nameExists = persons.some((person) => person.name === name);
-  if (!name || !number) {
-    return response.status(400).json({ error: "name or number not entered" });
-  } else if (nameExists) {
-    return response.status(409).json({ error: "name must be unique" });
-  }
-  const person = {
-    id: String(id),
+  // const nameExists = persons.some((person) => person.name === name);
+  // if (!name || !number) {
+  //   return response.status(400).json({ error: "name or number not entered" });
+  // } else if (nameExists) {
+  //   return response.status(409).json({ error: "name must be unique" });
+  // }
+
+  const person = new Contact({
     name: name,
     number: number,
-  };
-  persons = persons.concat(person);
-  response.json(person);
+  });
+  person
+    .save()
+    .then((savedContact) => {
+      response.json(savedContact);
+    })
+    .catch((error) => next(error));
 });
 
-const PORT = process.env.PORT || 3001;
+app.put("/api/persons/:id", (request, response, next) => {
+  const { name, number } = request.body;
+  Contact.findById(request.params.id)
+    .then((person) => {
+      if (!person) {
+        return response.status(404).end();
+      }
+
+      person.name = name;
+      person.number = number;
+      return person.save().then((updatedPerson) => {
+        response.json(updatedPerson);
+      });
+    })
+    .catch((error) => next(error));
+});
+
+app.delete("/api/persons/:id", (request, response, next) => {
+  const id = request.params.id;
+  Contact.findByIdAndDelete(id)
+    .then((result) => {
+      response.status(204).end();
+    })
+    .catch((error) => next(error));
+});
+
+const unknownEndpoint = (request, response) => {
+  response.status(404).send({ error: "unknown endpoint" });
+};
+app.use(unknownEndpoint);
+
+const errorHandler = (error, request, response, next) => {
+  console.error(error.message);
+
+  if (error.name === "CastError") {
+    return response.status(400).send({ error: "malformatted id" });
+  } else if (error.name === "ValidationError") {
+    return response.status(400).json({ error: error.message });
+  }
+
+  next(error);
+};
+
+// this has to be the last loaded middleware, also all the routes should be registered before this!
+app.use(errorHandler);
+
+const PORT = process.env.PORT;
 app.listen(PORT);
 console.log(`Server is running at port ${PORT}`);
