@@ -28,7 +28,7 @@ if (newName && newNumber) {
     number: newNumber,
   });
 
-  contact.save().then((result) => {
+  contact.save().then(() => {
     console.log(`added ${newName} number ${newNumber} to phonebook`);
     mongoose.connection.close();
   });
